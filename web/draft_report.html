@@ -1,0 +1,1459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cube Draft Report Builder</title>
+<style>
+:root {
+  --bg: #161b22;
+  --surface: #1f2937;
+  --surface2: #111827;
+  --accent: #e94560;
+  --accent2: #3b82f6;
+  --text: #e5e7eb;
+  --text-muted: #9ca3af;
+  --border: #374151;
+  --radius: 8px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+h1 { font-size: 20px; font-weight: 700; }
+h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted); margin-bottom: 10px; }
+h3 { font-size: 13px; font-weight: 600; }
+
+draft-app { display: flex; flex-direction: column; gap: 12px; padding: 16px; max-width: 100%; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px; }
+.row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+.btn {
+  padding: 6px 13px; border-radius: 6px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text); cursor: pointer; font-size: 13px;
+  font-family: inherit; transition: background .15s, border-color .15s; white-space: nowrap;
+}
+.btn:hover { background: #2d3748; }
+.btn.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+.btn.primary:hover { background: #c73550; border-color: #c73550; }
+.btn.danger { background: #7f1d1d; border-color: #991b1b; }
+.btn.danger:hover { background: #991b1b; }
+.btn.sm { padding: 3px 9px; font-size: 12px; }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+input[type=text], input[type=date], input[type=number], textarea, select {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text); padding: 6px 10px; font-size: 13px; outline: none; font-family: inherit;
+}
+input[type=text]:focus, input[type=date]:focus, input[type=number]:focus, textarea:focus, select:focus {
+  border-color: var(--accent2);
+}
+label { font-size: 12px; color: var(--text-muted); display: block; margin-bottom: 3px; }
+.req { color: var(--accent); }
+
+/* === SCRYFALL PROGRESS === */
+.sf-progress { font-size: 12px; color: var(--text-muted); }
+.prog-bar { height: 3px; background: var(--border); border-radius: 2px; margin-top: 4px; overflow: hidden; width: 160px; }
+.prog-fill { height: 100%; background: var(--accent2); border-radius: 2px; transition: width .3s; }
+
+/* === CARD POOL === */
+.pool-panel { display: flex; flex-direction: column; /* max-height set by JS */ }
+.pool-panel-header { margin-bottom: 8px; flex-shrink: 0; }
+.pool-inner { overflow-y: auto; overflow-x: hidden; flex: 1; min-height: 0; }
+.pool-scroll { display: flex; gap: 8px; align-items: flex-start; padding-bottom: 8px; }
+.pool-resize-handle {
+  flex-shrink: 0; height: 12px; margin: 6px -14px -14px -14px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  cursor: ns-resize; display: flex; align-items: center; justify-content: center;
+  color: var(--border); transition: color .15s, background .15s;
+}
+.pool-resize-handle:hover, .pool-resize-handle.resizing { background: rgba(59,130,246,.15); color: var(--accent2); }
+.pool-resize-handle::after {
+  content: ''; width: 48px; height: 2px; background: currentColor; border-radius: 2px;
+  box-shadow: 0 -4px 0 currentColor, 0 4px 0 currentColor;
+}
+
+/* === SHARED CARD COLUMNS (pool + player decks) === */
+.card-col { display: flex; flex-direction: column; flex-shrink: 0; }
+.col-header {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em;
+  padding: 3px 6px; border-radius: 4px 4px 0 0; text-align: center; margin-bottom: 2px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.col-stack {
+  position: relative; border: 2px solid transparent;
+  border-radius: 0 0 6px 6px; transition: border-color .15s, background .15s;
+}
+.col-stack.empty { border: 2px dashed var(--border); }
+.col-stack.drag-over { border-color: var(--accent2) !important; background: rgba(59,130,246,.07); }
+
+/* === MTG CARD === */
+.mtg-card {
+  position: absolute;
+  /* width + height set via inline style */
+  border-radius: 7px; background-color: #2d3748; cursor: grab;
+  box-shadow: 1px 2px 8px rgba(0,0,0,.7); overflow: hidden;
+  transition: transform .12s, box-shadow .12s; user-select: none;
+}
+.mtg-card:hover { transform: translateY(-14px) scale(1.06); box-shadow: 4px 8px 20px rgba(0,0,0,.85); z-index: 500 !important; }
+.mtg-card.dragging { opacity: .4; cursor: grabbing; }
+.mtg-card.no-img {
+  display: flex; align-items: center; justify-content: center; padding: 6px;
+  border: 1px solid var(--border); font-size: 9px; text-align: center; color: var(--text-muted);
+}
+.card-art { width: 100%; height: 100%; object-fit: cover; object-position: center top; display: block; }
+.card-label {
+  position: absolute; bottom: 0; left: 0; right: 0;
+  background: rgba(0,0,0,.82); color: #fff; font-size: 9px; padding: 2px 4px;
+  border-radius: 0 0 7px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0; transition: opacity .1s; pointer-events: none;
+}
+.mtg-card:hover .card-label { opacity: 1; }
+
+/* === PLAYERS === */
+.players-wrap { display: flex; flex-direction: column; gap: 10px; }
+player-panel {
+  display: block; background: var(--surface2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px; width: 100%;
+  transition: border-color .15s;
+}
+player-panel.player-dragging { opacity: .4; }
+.player-placeholder {
+  height: 10px; border-radius: 5px; background: var(--accent2); flex-shrink: 0;
+  box-shadow: 0 0 10px rgba(59,130,246,.6); pointer-events: none;
+  animation: ph-pop .12s ease;
+}
+@keyframes ph-pop { from { transform: scaleX(.6); opacity: 0; } to { transform: scaleX(1); opacity: 1; } }
+.player-header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.drag-handle {
+  cursor: grab; color: var(--text-muted); font-size: 20px; line-height: 1;
+  padding: 2px 4px; user-select: none; flex-shrink: 0;
+}
+.drag-handle:hover { color: var(--text); }
+.drag-handle:active { cursor: grabbing; }
+.collapse-btn {
+  background: none; border: none; color: var(--text-muted); cursor: pointer;
+  font-size: 10px; padding: 2px 4px; flex-shrink: 0; line-height: 1;
+  transition: transform .25s ease, color .15s;
+}
+.collapse-btn.open { transform: rotate(90deg); }
+.collapse-btn:hover { color: var(--text); }
+
+/* Smooth collapse via CSS grid trick — animates to actual content height */
+.collapsible-wrap {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows .28s ease;
+}
+.collapsible-wrap.is-closed { grid-template-rows: 0fr; }
+.collapsible-inner { overflow: hidden; min-height: 0; }
+.player-name-input { font-size: 15px; font-weight: 600; background: transparent; border: none; border-bottom: 1px solid transparent; color: var(--text); padding: 2px 0; width: 180px; outline: none; flex-shrink: 0; }
+.player-name-input:focus { border-bottom-color: var(--accent2); }
+.player-uid { flex: 1; min-width: 0; font-size: 12px; padding: 5px 8px; }
+.section-tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.section-tab {
+  padding: 3px 10px; border-radius: 4px; border: 1px solid var(--border);
+  background: var(--surface2); color: var(--text-muted); cursor: pointer; font-size: 11px;
+  font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.section-tab.active { background: var(--accent2); border-color: var(--accent2); color: #fff; }
+.deck-switcher { overflow-x: clip; overflow-y: visible; }
+.deck-track {
+  display: flex; width: 200%;
+  transform: translateX(-50%);
+  transition: transform .28s ease;
+}
+.deck-track.show-sideboard { transform: translateX(0); }
+.deck-track > .deck-section { flex: 0 0 50%; }
+.deck-track.show-sideboard > .deck-section-mainboard { pointer-events: none; }
+.deck-track:not(.show-sideboard) > .deck-section-sideboard { pointer-events: none; }
+.deck-section { margin-bottom: 10px; }
+.deck-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin-bottom: 5px; display: flex; justify-content: space-between; align-items: center; }
+.deck-row { display: flex; gap: 8px; align-items: flex-start; }
+.empty-drop-zone {
+  position: relative; min-height: 100px; border: 2px dashed var(--border); border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-muted); font-size: 12px; font-style: italic;
+}
+.empty-drop-zone.drag-over { border-color: var(--accent2); background: rgba(59,130,246,.07); }
+.deck-drop { position: relative; min-height: 40px; }
+.pool-add-btn {
+  padding: 3px 10px; border-radius: 4px; border: 1px solid var(--accent2);
+  background: var(--accent2); color: #fff; cursor: pointer; font-size: 13px; font-weight: 700;
+  transition: background .15s; line-height: 1.4;
+}
+.pool-add-btn:hover { background: #2563eb; }
+
+/* === MATCH RESULTS === */
+details summary {
+  cursor: pointer; padding: 2px 0; list-style: none; display: flex; align-items: center; gap: 8px;
+  user-select: none;
+}
+details summary::-webkit-details-marker { display: none; }
+details summary::before { content: '▶'; font-size: 9px; transition: transform .2s; display: inline-block; }
+details[open] summary::before { transform: rotate(90deg); }
+.round-block { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 12px; margin-top: 10px; }
+.round-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.match-row { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; flex-wrap: wrap; }
+.match-row select { flex: 1; min-width: 90px; }
+.scores { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.scores input { width: 38px; text-align: center; padding: 4px; }
+
+/* === REPORT FORM === */
+.form-grid { display: grid; grid-template-columns: 1fr 160px 2fr; gap: 10px; margin-bottom: 12px; }
+.form-group { display: flex; flex-direction: column; }
+.form-group input, .form-group textarea { width: 100%; }
+.form-group textarea { resize: vertical; min-height: 56px; }
+.trophy-checks { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.tcheck { display: flex; align-items: center; gap: 4px; font-size: 13px; cursor: pointer; }
+.text-muted { color: var(--text-muted); }
+.card-fallback-text { font-size: 10px; text-align: center; padding: 4px; pointer-events: none; }
+.error-box { background: #7f1d1d; border: 1px solid #991b1b; border-radius: 6px; padding: 8px 12px; font-size: 13px; margin-top: 8px; }
+.export-row { display: flex; justify-content: flex-end; margin-top: 12px; }
+
+/* === HEADER === */
+.app-header { display: flex; align-items: center; gap: 12px; padding: 14px 16px 2px; }
+.app-header h1 { color: var(--text); }
+.app-subtitle { font-size: 13px; color: var(--text-muted); }
+
+@media (max-width: 600px) {
+  .form-grid { grid-template-columns: 1fr; }
+  player-panel { max-width: 100%; }
+}
+</style>
+</head>
+<body>
+<div class="app-header">
+  <h1>Cube Draft Report Builder</h1>
+  <span class="app-subtitle">Load a cube, assign cards, export to CubeCobra</span>
+</div>
+<draft-app></draft-app>
+
+<script>
+// ═══════════════════════════════════════════
+// CONSTANTS
+// ═══════════════════════════════════════════
+const COLOR_ORDER = ['w','u','b','r','g','c','m','l'];
+const COLOR_META = {
+  w: { label:'White',    bg:'#c4a943', fg:'#1a1a2e' },
+  u: { label:'Blue',     bg:'#1a6cb5', fg:'#fff'    },
+  b: { label:'Black',    bg:'#4a3080', fg:'#fff'    },
+  r: { label:'Red',      bg:'#c73d3d', fg:'#fff'    },
+  g: { label:'Green',    bg:'#1f7a3f', fg:'#fff'    },
+  c: { label:'Colorless',bg:'#5a6474', fg:'#fff'    },
+  m: { label:'Multi',    bg:'#b8862e', fg:'#1a1a2e' },
+  l: { label:'Land',     bg:'#7a6040', fg:'#fff'    },
+};
+const CMC_META = {
+  0: { label:'0',  bg:'#374151', fg:'#d1d5db' },
+  1: { label:'1',  bg:'#1e3a5f', fg:'#fff'    },
+  2: { label:'2',  bg:'#1a5c35', fg:'#fff'    },
+  3: { label:'3',  bg:'#7c3f00', fg:'#fff'    },
+  4: { label:'4',  bg:'#7c1515', fg:'#fff'    },
+  5: { label:'5',  bg:'#5b1a8a', fg:'#fff'    },
+  6: { label:'6',  bg:'#1a3a5c', fg:'#fff'    },
+  7: { label:'7+', bg:'#111827', fg:'#9ca3af' },
+};
+const MIN_CARD_W = 55;
+const MAX_CARD_W = 230;
+
+// ═══════════════════════════════════════════
+// SCRYFALL QUEUE  (1 req/s, caches results)
+// ═══════════════════════════════════════════
+const scryfallQueue = (() => {
+  const cache = new Map();
+  const queue = [];
+  let running = false;
+  let onProgress = null;
+  let total = 0, done = 0;
+
+  async function run() {
+    running = true;
+    while (queue.length) {
+      const { name, set, resolve } = queue.shift();
+      const url = `https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}${set ? '&set=' + encodeURIComponent(set.toLowerCase()) : ''}`;
+      let imgUrl = null;
+      try {
+        const r = await fetch(url, { headers: { Accept: 'application/json' } });
+        if (r.ok) {
+          const d = await r.json();
+          imgUrl = d.image_uris?.normal ?? d.card_faces?.[0]?.image_uris?.normal ?? null;
+        } else if (r.status === 404 && set) {
+          await new Promise(res => setTimeout(res, 1000));
+          const r2 = await fetch(`https://api.scryfall.com/cards/named?exact=${encodeURIComponent(name)}`, { headers: { Accept: 'application/json' } });
+          if (r2.ok) {
+            const d2 = await r2.json();
+            imgUrl = d2.image_uris?.normal ?? d2.card_faces?.[0]?.image_uris?.normal ?? null;
+          }
+        }
+      } catch { /* network/parse errors — image simply stays missing */ }
+      cache.set(name + '|' + (set || ''), imgUrl);
+      resolve(imgUrl);
+      done++;
+      if (onProgress) onProgress(done, total);
+      if (queue.length) await new Promise(res => setTimeout(res, 1000));
+    }
+    running = false;
+  }
+
+  return {
+    enqueue(name, set, cb) {
+      const key = name + '|' + (set || '');
+      if (cache.has(key)) { cb(cache.get(key)); return; }
+      total++;
+      queue.push({ name, set, resolve: cb });
+      if (!running) run();
+    },
+    setProgressHandler(fn) { onProgress = fn; },
+    reset() { queue.length = 0; total = 0; done = 0; }
+  };
+})();
+
+// ═══════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function getColorKey(card) {
+  // Check both 'type_line' and 'type' — CubeCobra uses either depending on version
+  const tl = card.type_line || card.type || '';
+  if (tl && /\bLand\b/i.test(tl)) return 'l';
+  const colors = Array.isArray(card.colors) ? card.colors : [];
+  if (colors.length === 0) return 'c';
+  if (colors.length > 1) return 'm';
+  return { W:'w', U:'u', B:'b', R:'r', G:'g', C:'c' }[String(colors[0]).toUpperCase()] ?? 'c';
+}
+
+let _uid = 0;
+function uid() { return `c${++_uid}`; }
+function today() { return new Date().toISOString().slice(0, 10); }
+
+// ═══════════════════════════════════════════
+// APP STATE
+// ═══════════════════════════════════════════
+const state = {
+  cube: null,          // { id, name }
+  pool: [],            // card instances
+  players: [],         // { name, userId, mainboard:[], sideboard:[] }
+  rounds: [],          // { matches: [{ p1, p2, results:[w,l,d] }] }
+  report: { name:'', date: today(), description:'', trophy:[] },
+  _subs: [],
+  on(fn) { this._subs.push(fn); },
+  emit(type) { this._subs.forEach(fn => fn(type)); },
+
+  loadCube(json) {
+    const rawCards = Array.isArray(json.cards)
+      ? json.cards
+      : (json.cards?.mainboard ?? []);
+    this.cube = { id: json.id ?? json.shortId ?? '', name: json.name ?? 'Unnamed Cube' };
+    this.pool = rawCards.map((c, i) => {
+      // CubeCobra nests Scryfall card data under `details`; merge it in (card-level fields win)
+      const d = c.details ?? {};
+      const flat = { ...d, ...c };
+      return {
+        ...flat,
+        _id: uid(),
+        _imageUrl: flat.image_normal ?? flat.image_small ?? flat.image_uri ?? null,
+        // Use || not ?? so empty-string card-level overrides fall back to Scryfall details.
+        // Also check 'type' as an alias — CubeCobra versions differ on the field name.
+        type_line: flat.type_line || flat.type || d.type_line || d.type || '',
+        colors: flat.colors ?? d.colors ?? [],
+        name: flat.name || d.name || 'Unknown',
+        _colorKey: getColorKey({
+          colors: flat.colors ?? d.colors ?? [],
+          type_line: flat.type_line || flat.type || d.type_line || d.type || '',
+          type: flat.type || d.type || '',
+        }),
+        set: flat.set ?? '',
+        oracleId: flat.oracleId ?? '',
+      };
+    });
+    this.players = [];
+    this.rounds = [];
+    this.report = { name:'', date: today(), description:'', trophy:[] };
+    this.emit('all');
+  },
+
+  addPlayer(name) {
+    name = name.trim();
+    if (!name || this.players.find(p => p.name === name)) return false;
+    this.players.push({ name, userId:'', mainboard:[], sideboard:[] });
+    this.emit('players');
+    return true;
+  },
+
+  removePlayer(name) {
+    const pl = this.players.find(x => x.name === name);
+    if (!pl) return;
+    this.pool.push(...pl.mainboard, ...pl.sideboard);
+    this.players = this.players.filter(x => x.name !== name);
+    this.report.trophy = this.report.trophy.filter(t => t !== name);
+    this.emit('all');
+  },
+
+  renamePlayer(oldName, newName) {
+    newName = newName.trim();
+    if (!newName || newName === oldName) return false;
+    if (this.players.find(x => x.name === newName)) return false;
+    const p = this.players.find(x => x.name === oldName);
+    if (!p) return false;
+    p.name = newName;
+    this.report.trophy = this.report.trophy.map(t => t === oldName ? newName : t);
+    for (const r of this.rounds)
+      for (const m of r.matches) {
+        if (m.p1 === oldName) m.p1 = newName;
+        if (m.p2 === oldName) m.p2 = newName;
+      }
+    this.emit('all');
+    return true;
+  },
+
+  updatePlayerUserId(name, userId) {
+    const pl = this.players.find(x => x.name === name);
+    if (pl) pl.userId = userId;
+  },
+
+  moveCard(cardId, fromZone, toZone) {
+    if (fromZone === toZone) return;
+    const card = this._pull(cardId, fromZone);
+    if (!card) return;
+    this._push(card, toZone);
+    this.emit('cards');
+  },
+
+  _pull(id, zone) {
+    if (zone === 'pool') {
+      const i = this.pool.findIndex(c => c._id === id);
+      return i < 0 ? null : this.pool.splice(i, 1)[0];
+    }
+    const [, name, section] = zone.split(':');
+    const pl = this.players.find(x => x.name === name);
+    if (!pl) return null;
+    const i = pl[section].findIndex(c => c._id === id);
+    return i < 0 ? null : pl[section].splice(i, 1)[0];
+  },
+
+  _push(card, zone) {
+    if (zone === 'pool') { this.pool.push(card); return; }
+    const [, name, section] = zone.split(':');
+    const pl = this.players.find(x => x.name === name);
+    if (pl) pl[section].push(card);
+  },
+
+  updateReport(fields) {
+    Object.assign(this.report, fields);
+  },
+
+  importRecord(record) {
+    // Restore players, rounds, report fields
+    this.players = (record.players || []).map(p => ({
+      name: p.name, userId: p.userId || '', mainboard: [], sideboard: [],
+    }));
+    this.rounds = (record.rounds || []).map(r => ({
+      matches: r.matches.map(m => ({ p1: m.p1, p2: m.p2, results: [...(m.results || [0,0,0])] })),
+    }));
+    const dateVal = record.date ? new Date(record.date).toISOString().slice(0,10) : today();
+    this.report = { name: record.name || '', date: dateVal, description: record.description || '', trophy: record.trophy || [] };
+    // Distribute cards from pool to player decks by name
+    if (record.decks) {
+      for (const [playerName, deck] of Object.entries(record.decks)) {
+        const p = this.players.find(pl => pl.name === playerName);
+        if (!p) continue;
+        for (const section of ['mainboard', 'sideboard']) {
+          for (const { name } of (deck[section] || [])) {
+            const idx = this.pool.findIndex(c => c.name === name);
+            if (idx >= 0) p[section].push(this.pool.splice(idx, 1)[0]);
+          }
+        }
+      }
+    }
+    this.emit('all');
+  },
+
+  addRound() { this.rounds.push({ matches:[] }); this.emit('rounds'); },
+  removeRound(i) { this.rounds.splice(i, 1); this.emit('rounds'); },
+  addMatch(ri) { if (this.rounds[ri]) { this.rounds[ri].matches.push({ p1:'', p2:'', results:[0,0,0] }); this.emit('rounds'); } },
+  removeMatch(ri, mi) { this.rounds[ri].matches.splice(mi, 1); this.emit('rounds'); },
+
+  updateMatch(ri, mi, field, val) {
+    const m = this.rounds[ri]?.matches[mi];
+    if (!m) return;
+    if (field === 'p1' || field === 'p2') m[field] = val;
+    else m.results[+field] = parseInt(val) || 0;
+  },
+
+  exportJson() {
+    const { name, date, description, trophy } = this.report;
+    const errors = [];
+    if (!name.trim()) errors.push('Draft name is required.');
+    if (!date) errors.push('Date is required.');
+    if (!this.players.length) errors.push('At least one player is required.');
+    if (errors.length) return { errors };
+
+    const warnings = this.players.filter(p => !p.mainboard.length).map(p => `${p.name} has no maindeck cards.`);
+
+    const decks = {};
+    for (const p of this.players) {
+      decks[p.name] = {
+        mainboard: p.mainboard.map(c => ({ name: c.name, ...(c.oracleId ? { oracleId: c.oracleId } : {}) })),
+        sideboard: p.sideboard.map(c => ({ name: c.name, ...(c.oracleId ? { oracleId: c.oracleId } : {}) })),
+      };
+    }
+
+    const record = {
+      id: (crypto.randomUUID?.() ?? (Date.now() + '-' + Math.random().toString(36).slice(2))),
+      name: name.trim(),
+      date: new Date(date).getTime(),
+      description: description.trim(),
+      players: this.players.map(p => ({ name: p.name, ...(p.userId.trim() ? { userId: p.userId.trim() } : {}) })),
+      rounds: this.rounds.map(r => ({ matches: r.matches.filter(m => m.p1 && m.p2) })).filter(r => r.matches.length),
+      ...(trophy.length ? { trophy } : {}),
+      decks,
+    };
+
+    return {
+      warnings,
+      data: {
+        format: 'cubecobra-records',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        source: { cubeId: this.cube?.id ?? '', cubeName: this.cube?.name ?? '' },
+        records: [record],
+      }
+    };
+  },
+};
+
+// ═══════════════════════════════════════════
+// DRAG & DROP HELPERS
+// ═══════════════════════════════════════════
+let _dragging = null;    // { id, fromZone }  — card DnD
+let _playerDrag = null;        // { name } — player reorder DnD
+let _playerPlaceholder = null; // the placeholder bar DOM element
+let _poolHeight = Math.round(window.innerHeight * 0.55); // user-resizable
+
+function makeDraggable(el, cardId, zone) {
+  el.draggable = true;
+  el.addEventListener('dragstart', e => {
+    _dragging = { id: cardId, fromZone: zone };
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', cardId);
+    requestAnimationFrame(() => el.classList.add('dragging'));
+  });
+  el.addEventListener('dragend', () => {
+    el.classList.remove('dragging');
+    _dragging = null;
+  });
+}
+
+function makeDropZone(el, zone) {
+  el.addEventListener('dragover', e => {
+    if (!_dragging) return; // ignore player-reorder drags
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    el.classList.add('drag-over');
+  });
+  el.addEventListener('dragleave', e => {
+    if (!el.contains(e.relatedTarget)) el.classList.remove('drag-over');
+  });
+  el.addEventListener('drop', e => {
+    e.preventDefault();
+    el.classList.remove('drag-over');
+    if (!_dragging) return;
+    state.moveCard(_dragging.id, _dragging.fromZone, zone);
+  });
+}
+
+// ─── Pool search filter: split on spaces, all tokens must appear in name ───
+function cardMatchesFilter(name, filterStr) {
+  const low = name.toLowerCase();
+  return filterStr.trim().toLowerCase().split(/\s+/).filter(Boolean).every(t => low.includes(t));
+}
+
+// ─── CMC grouping ───
+function groupByCmc(cards) {
+  const groups = {};
+  for (const card of cards) {
+    const raw = card.cmc ?? 0;
+    const key = Math.min(Math.floor(raw), 7);
+    (groups[key] = groups[key] || []).push(card);
+  }
+  for (const g of Object.values(groups)) {
+    g.sort((a, b) => {
+      const ci = COLOR_ORDER.indexOf(a._colorKey) - COLOR_ORDER.indexOf(b._colorKey);
+      return ci !== 0 ? ci : a.name.localeCompare(b.name);
+    });
+  }
+  return groups;
+}
+
+// ─── Shared column renderer ───
+// colDefs: [{ labelText, labelBg, labelFg, cards, zone }]
+function renderCardColumns(container, colDefs, cardW, cardH) {
+  const offset = Math.round(cardH * 0.14);
+  for (const def of colDefs) {
+    const col = document.createElement('div');
+    col.className = 'card-col';
+
+    const hdr = document.createElement('div');
+    hdr.className = 'col-header';
+    hdr.style.cssText = `width:${cardW}px; background:${def.labelBg}; color:${def.labelFg}`;
+    hdr.textContent = def.labelText;
+    col.appendChild(hdr);
+
+    const stack = document.createElement('div');
+    stack.className = 'col-stack' + (def.cards.length ? '' : ' empty');
+    stack.style.width = cardW + 'px';
+    stack.style.height = def.cards.length
+      ? ((def.cards.length - 1) * offset + cardH + 4) + 'px'
+      : Math.round(cardH * 0.35) + 'px';
+    makeDropZone(stack, def.zone);
+
+    def.cards.forEach((card, i) => {
+      const el = createCardEl(card, def.zone, cardW, cardH);
+      el.style.top = (i * offset) + 'px';
+      el.style.zIndex = i + 1;
+      stack.appendChild(el);
+    });
+
+    col.appendChild(stack);
+    container.appendChild(col);
+  }
+}
+
+// ═══════════════════════════════════════════
+// CARD ELEMENT FACTORY
+// ═══════════════════════════════════════════
+function createCardEl(card, zone, w, h) {
+  const el = document.createElement('div');
+  el.className = 'mtg-card' + (card._imageUrl ? '' : ' no-img');
+  el.dataset.cardId = card._id;
+  el.style.width = w + 'px';
+  el.style.height = h + 'px';
+  el.title = card.name;
+
+  if (card._imageUrl) {
+    const img = document.createElement('img');
+    img.className = 'card-art';
+    img.src = card._imageUrl;
+    img.alt = card.name;
+    el.appendChild(img);
+  } else {
+    const fallback = document.createElement('span');
+    fallback.className = 'card-fallback-text';
+    fallback.textContent = card.name;
+    el.appendChild(fallback);
+  }
+
+  const lbl = document.createElement('div');
+  lbl.className = 'card-label';
+  lbl.textContent = card.name;
+  el.appendChild(lbl);
+
+  makeDraggable(el, card._id, zone);
+  return el;
+}
+
+// Update card DOM when image resolves asynchronously
+function applyImage(cardId, url) {
+  if (!url) return;
+  document.querySelectorAll(`[data-card-id="${CSS.escape(cardId)}"]`).forEach(el => {
+    el.querySelector('.card-fallback-text')?.remove();
+    let img = el.querySelector('.card-art');
+    if (!img) {
+      img = document.createElement('img');
+      img.className = 'card-art';
+      el.prepend(img);
+    }
+    img.src = url;
+    img.alt = el.title;
+    el.classList.remove('no-img');
+  });
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: cube-loader
+// ═══════════════════════════════════════════
+class CubeLoader extends HTMLElement {
+  connectedCallback() {
+    this._render();
+    state.on(t => { if (t === 'all') this._updateInfo(); });
+  }
+
+  _hasData() {
+    return state.players.some(p => p.mainboard.length || p.sideboard.length);
+  }
+
+  _confirmReload() {
+    if (!this._hasData()) return true;
+    return confirm('Loading a new cube will clear all player decks and match data. Continue?');
+  }
+
+  _render() {
+    this.innerHTML = `
+    <div>
+      <h2>Cube</h2>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="cl-id" placeholder="Cube ID or short ID (e.g. myvintagecube)" style="width:280px">
+        <button class="btn primary" id="cl-load">Load from CubeCobra</button>
+        <span class="text-muted" style="font-size:12px">or</span>
+        <label style="margin:0">
+          <button class="btn" id="cl-import-btn">Import session…</button>
+          <input type="file" id="cl-import-file" accept=".json" style="display:none">
+        </label>
+        <span id="cl-info"></span>
+        <span id="cl-sf" class="sf-progress"></span>
+      </div>
+    </div>`;
+
+    this._updateInfo();
+
+    this.querySelector('#cl-load').onclick = () => {
+      const id = this.querySelector('#cl-id').value.trim();
+      if (!id) { alert('Enter a cube ID or short ID.'); return; }
+      if (!this._confirmReload()) return;
+      this._fetchCube(id);
+    };
+    this.querySelector('#cl-id').addEventListener('keydown', e => {
+      if (e.key === 'Enter') this.querySelector('#cl-load').click();
+    });
+    this.querySelector('#cl-import-btn').onclick = () => this.querySelector('#cl-import-file').click();
+    this.querySelector('#cl-import-file').onchange = e => {
+      const file = e.target.files[0];
+      if (!file) return;
+      e.target.value = '';
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try { this._importFile(JSON.parse(ev.target.result)); }
+        catch { alert('Could not parse import file.'); }
+      };
+      reader.readAsText(file);
+    };
+  }
+
+  _updateInfo() {
+    const el = this.querySelector('#cl-info');
+    if (!el) return;
+    if (state.cube) {
+      const total = state.pool.length + state.players.reduce((s,p)=>s+p.mainboard.length+p.sideboard.length, 0);
+      el.innerHTML = `<strong style="font-size:14px">${esc(state.cube.name)}</strong> <span class="text-muted" style="font-size:13px">${total} cards</span>`;
+    } else {
+      el.innerHTML = `<span class="text-muted" style="font-size:13px">No cube loaded</span>`;
+    }
+  }
+
+  async _fetchCubeData(id) {
+    const r = await fetch(`https://cubecobra.com/cube/api/cubeJSON/${encodeURIComponent(id)}`);
+    if (!r.ok) throw new Error(`CubeCobra returned ${r.status}`);
+    return await r.json();
+  }
+
+  async _fetchCube(id) {
+    const btn = this.querySelector('#cl-load');
+    btn.disabled = true;
+    btn.textContent = 'Loading…';
+    try {
+      const json = await this._fetchCubeData(id);
+      state.loadCube(json);
+      this._fetchMissingImages();
+    } catch (err) {
+      alert(`Failed to load cube: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Load from CubeCobra';
+    }
+  }
+
+  async _importFile(json) {
+    if (json.format !== 'cubecobra-records') { alert('Not a cubecobra-records file.'); return; }
+    const record = json.records?.[0];
+    if (!record) { alert('No records found in import file.'); return; }
+
+    const cubeId = json.source?.cubeId;
+    const cubeMatches = state.cube && cubeId && state.cube.id === cubeId;
+
+    if (!cubeMatches) {
+      if (!cubeId) { alert('No cube ID in import file. Load the cube manually first, then import.'); return; }
+      if (this._hasData() && !confirm('Importing will replace the current session. Continue?')) return;
+      const btn = this.querySelector('#cl-import-btn');
+      btn.disabled = true; btn.textContent = 'Loading cube…';
+      try {
+        const cubeJson = await this._fetchCubeData(cubeId);
+        state.loadCube(cubeJson);
+      } catch (err) {
+        alert(`Failed to load cube "${cubeId}": ${err.message}`);
+        btn.disabled = false; btn.textContent = 'Import session…';
+        return;
+      }
+      btn.disabled = false; btn.textContent = 'Import session…';
+    }
+
+    state.importRecord(record);
+    this._fetchMissingImages();
+  }
+
+  _fetchMissingImages() {
+    const allCards = [
+      ...state.pool,
+      ...state.players.flatMap(p => [...p.mainboard, ...p.sideboard]),
+    ];
+    const missing = allCards.filter(c => !c._imageUrl);
+    if (!missing.length) return;
+    scryfallQueue.reset();
+    scryfallQueue.setProgressHandler((done, total) => {
+      const el = document.getElementById('cl-sf');
+      if (!el) return;
+      if (done >= total) {
+        el.innerHTML = `<span style="color:#4ade80">✓ ${total} images resolved</span>`;
+      } else {
+        const pct = Math.round(done / total * 100);
+        el.innerHTML = `Scryfall: ${done}/${total} (${pct}%)<div class="prog-bar"><div class="prog-fill" style="width:${pct}%"></div></div>`;
+      }
+    });
+    for (const card of missing) {
+      scryfallQueue.enqueue(card.name, card.set, url => {
+        if (url) { card._imageUrl = url; applyImage(card._id, url); }
+      });
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: card-pool
+// ═══════════════════════════════════════════
+class CardPool extends HTMLElement {
+  connectedCallback() {
+    this._filter = '';
+    this._shelled = false;
+    this._lastW = 0;
+    this._renderShell();
+    this._renderCards();
+    state.on(t => {
+      if (t === 'all') { this._filter = ''; this._shelled = false; this._renderShell(); this._renderCards(); }
+      else if (t === 'cards') { this._renderCards(); }
+    });
+    this._ro = new ResizeObserver(entries => {
+      if (!state.cube) return;
+      const w = Math.round(entries[0].contentRect.width);
+      if (Math.abs(w - this._lastW) > 1) { this._lastW = w; this._renderCards(); }
+    });
+    this._ro.observe(this);
+  }
+  disconnectedCallback() { this._ro?.disconnect(); }
+
+  _renderShell() {
+    if (this._shelled) return;
+    this._shelled = true;
+    this.innerHTML = `
+      <section class="panel pool-panel">
+        <div class="pool-panel-header">
+          <div class="row" style="gap:10px;align-items:center">
+            <h2 style="margin:0;flex-shrink:0" id="pool-title">Card Pool</h2>
+            <div id="pool-search-wrap" style="display:${state.cube?'flex':'none'};align-items:center;gap:6px">
+              <input type="text" id="pool-search" placeholder="Search cards…" style="width:160px;padding:4px 8px" value="${esc(this._filter)}">
+              <button class="pool-add-btn" id="pool-add-btn" style="display:none" title="Add to top player's deck">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="pool-inner" id="pool-inner"></div>
+        <div class="pool-resize-handle" id="pool-resize"></div>
+      </section>`;
+
+    const panel = this.querySelector('.pool-panel');
+    panel.style.maxHeight = _poolHeight + 'px';
+
+    const resizeHandle = this.querySelector('#pool-resize');
+    resizeHandle.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const startY = e.clientY;
+      const startH = panel.getBoundingClientRect().height;
+      _poolHeight = startH;
+      resizeHandle.classList.add('resizing');
+      const onMove = ev => {
+        _poolHeight = Math.max(100, startH + (ev.clientY - startY));
+        panel.style.maxHeight = _poolHeight + 'px';
+      };
+      const onUp = () => {
+        resizeHandle.classList.remove('resizing');
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    });
+
+    const searchInput = this.querySelector('#pool-search');
+    const addBtn = this.querySelector('#pool-add-btn');
+    searchInput.addEventListener('input', () => {
+      this._filter = searchInput.value;
+      this._renderCards();
+    });
+    searchInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && addBtn.style.display !== 'none') addBtn.click();
+    });
+    addBtn.addEventListener('click', () => {
+      const topPlayer = state.players[0];
+      if (!topPlayer) return;
+      const card = state.pool.find(c => cardMatchesFilter(c.name, this._filter));
+      if (!card) return;
+      const panelEl = document.querySelector(`player-panel[data-player="${CSS.escape(topPlayer.name)}"]`);
+      const section = panelEl?.dataset.section || 'mainboard';
+      this._filter = '';
+      searchInput.value = '';
+      state.moveCard(card._id, 'pool', `player:${topPlayer.name}:${section}`);
+    });
+  }
+
+  _renderCards() {
+    const inner = this.querySelector('#pool-inner');
+    const titleEl = this.querySelector('#pool-title');
+    const searchWrap = this.querySelector('#pool-search-wrap');
+    const addBtn = this.querySelector('#pool-add-btn');
+    if (!inner) return;
+
+    if (titleEl) titleEl.textContent = state.cube ? `Card Pool — ${state.pool.length} unassigned` : 'Card Pool';
+    if (searchWrap) searchWrap.style.display = state.cube ? 'flex' : 'none';
+
+    if (!state.cube) {
+      inner.innerHTML = '<p class="text-muted" style="font-size:13px">Load a cube above to see the card pool.</p>';
+      return;
+    }
+    const savedScroll = inner.scrollTop;
+    inner.innerHTML = '';
+
+    if (!inner._dzBound) { makeDropZone(inner, 'pool'); inner._dzBound = true; }
+
+    const f = this._filter;
+    const filteredPool = f.trim() ? state.pool.filter(c => cardMatchesFilter(c.name, f)) : state.pool;
+
+    if (addBtn) {
+      const topPlayer = state.players[0];
+      const show = f.length > 0 && filteredPool.length === 1 && !!topPlayer;
+      addBtn.style.display = show ? 'inline-block' : 'none';
+      if (show) {
+        const panelEl = document.querySelector(`player-panel[data-player="${CSS.escape(topPlayer.name)}"]`);
+        const section = panelEl?.dataset.section || 'mainboard';
+        addBtn.title = `Add to ${topPlayer.name}'s ${section}`;
+      }
+    }
+
+    const groups = {};
+    COLOR_ORDER.forEach(k => groups[k] = []);
+    filteredPool.forEach(c => groups[c._colorKey].push(c));
+    const nonEmpty = COLOR_ORDER.filter(k => groups[k].length > 0);
+    if (!nonEmpty.length) {
+      if (f) inner.innerHTML = '<p class="text-muted" style="font-size:13px;padding:8px">No cards match.</p>';
+      return;
+    }
+
+    const availW = inner.clientWidth || (this.clientWidth - 28);
+    const gaps = (nonEmpty.length - 1) * 8;
+    const cardW = Math.min(MAX_CARD_W, Math.max(MIN_CARD_W, Math.floor((availW - gaps) / nonEmpty.length)));
+    const cardH = Math.round(cardW * 1.4);
+
+    const scroll = document.createElement('div');
+    scroll.className = 'pool-scroll';
+    inner.appendChild(scroll);
+
+    const colDefs = nonEmpty.map(ck => {
+      const meta = COLOR_META[ck];
+      const cards = groups[ck].slice().sort((a, b) => a.name.localeCompare(b.name));
+      return { labelText: `${meta.label} (${cards.length})`, labelBg: meta.bg, labelFg: meta.fg, cards, zone: 'pool' };
+    });
+    renderCardColumns(scroll, colDefs, cardW, cardH);
+    inner.scrollTop = savedScroll;
+  }
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: player-panel
+// ═══════════════════════════════════════════
+class PlayerPanel extends HTMLElement {
+  get pname() { return this.dataset.player; }
+  connectedCallback() { this.render(); }
+
+  render() {
+    const p = state.players.find(pl => pl.name === this.pname);
+    if (!p) return;
+
+    this.innerHTML = '';
+
+    // ── Header row ──
+    const header = document.createElement('div');
+    header.className = 'player-header';
+
+    const isCollapsed = this.dataset.collapsed === 'true';
+
+    const handle = document.createElement('div');
+    handle.className = 'drag-handle';
+    handle.textContent = '⠿';
+    handle.draggable = true;
+    handle.addEventListener('dragstart', e => {
+      _playerDrag = { name: p.name };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('application/x-player', p.name);
+      requestAnimationFrame(() => this.classList.add('player-dragging'));
+    });
+    handle.addEventListener('dragend', () => {
+      this.classList.remove('player-dragging');
+      _playerDrag = null;
+      _playerPlaceholder?.remove();
+      _playerPlaceholder = null;
+    });
+
+    const nameInput = document.createElement('input');
+    nameInput.type = 'text';
+    nameInput.className = 'player-name-input';
+    nameInput.value = p.name;
+    nameInput.addEventListener('blur', () => {
+      const nv = nameInput.value.trim();
+      if (nv && nv !== p.name) {
+        if (!state.renamePlayer(p.name, nv)) nameInput.value = p.name;
+        else this.dataset.player = nv;
+      }
+    });
+    nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') nameInput.blur(); });
+
+    const uidInput = document.createElement('input');
+    uidInput.type = 'text';
+    uidInput.className = 'player-uid';
+    uidInput.placeholder = 'CubeCobra User ID (optional)';
+    uidInput.value = p.userId;
+    uidInput.addEventListener('change', () => state.updatePlayerUserId(p.name, uidInput.value));
+
+    const removeBtn = document.createElement('button');
+    removeBtn.className = 'btn danger sm';
+    removeBtn.textContent = '✕ Remove';
+    removeBtn.style.marginLeft = 'auto';
+    removeBtn.addEventListener('click', () => {
+      if (confirm(`Remove ${p.name}? Cards return to pool.`)) state.removePlayer(p.name);
+    });
+
+    const collapseBtn = document.createElement('button');
+    collapseBtn.className = 'collapse-btn' + (isCollapsed ? '' : ' open');
+    collapseBtn.textContent = '▶';
+    collapseBtn.title = 'Collapse / expand player';
+
+    header.append(handle, collapseBtn, nameInput, uidInput, removeBtn);
+    this.appendChild(header);
+
+    const deckContent = document.createElement('div');
+    deckContent.className = 'collapsible-wrap';
+    if (isCollapsed) deckContent.classList.add('is-closed');
+    const deckInner = document.createElement('div');
+    deckInner.className = 'collapsible-inner';
+    deckContent.appendChild(deckInner);
+    collapseBtn.addEventListener('click', () => {
+      const nowCollapsed = deckContent.classList.toggle('is-closed');
+      collapseBtn.classList.toggle('open', !nowCollapsed);
+      this.dataset.collapsed = String(nowCollapsed);
+    });
+
+    // ── Section tabs (Maindeck / Sideboard toggle) ──
+    const isSideboard = this.dataset.section === 'sideboard';
+    const tabs = document.createElement('div');
+    tabs.className = 'section-tabs';
+    for (const [sec, label] of [['mainboard', 'Maindeck'], ['sideboard', 'Sideboard']]) {
+      const tab = document.createElement('button');
+      tab.className = 'section-tab' + (isSideboard ? (sec === 'sideboard' ? ' active' : '') : (sec === 'mainboard' ? ' active' : ''));
+      tab.textContent = `${label} (${p[sec].length})`;
+      tab.dataset.sec = sec;
+      tab.addEventListener('click', () => {
+        const goSide = sec === 'sideboard';
+        this.dataset.section = sec;
+        track.classList.toggle('show-sideboard', goSide);
+        tabs.querySelectorAll('.section-tab').forEach(t => t.classList.toggle('active', t.dataset.sec === sec));
+      });
+      tabs.appendChild(tab);
+    }
+    deckInner.appendChild(tabs);
+
+    // ── Sliding deck switcher ──
+    // Sideboard is DOM-first (left), mainboard is DOM-second (right).
+    // Default transform shows mainboard; toggling to sideboard slides it in from the left.
+    const switcher = document.createElement('div');
+    switcher.className = 'deck-switcher';
+    const track = document.createElement('div');
+    track.className = 'deck-track' + (isSideboard ? ' show-sideboard' : '');
+    switcher.appendChild(track);
+    deckInner.appendChild(switcher);
+
+    for (const section of ['sideboard', 'mainboard']) {
+      const cards = p[section];
+      const zone = `player:${p.name}:${section}`;
+
+      const wrapper = document.createElement('div');
+      wrapper.className = `deck-section deck-section-${section}`;
+
+      const lbl = document.createElement('div');
+      lbl.className = 'deck-label';
+      lbl.innerHTML = `<span>${section === 'mainboard' ? 'Maindeck' : 'Sideboard'} (${cards.length})</span>`;
+      wrapper.appendChild(lbl);
+
+      const deckDrop = document.createElement('div');
+      if (cards.length === 0) {
+        deckDrop.className = 'empty-drop-zone';
+        deckDrop.textContent = 'Drop cards here';
+      } else {
+        deckDrop.className = 'deck-drop';
+      }
+      makeDropZone(deckDrop, zone);
+
+      const row = document.createElement('div');
+      row.className = 'deck-row';
+      deckDrop.appendChild(row);
+      wrapper.appendChild(deckDrop);
+      track.appendChild(wrapper);
+
+      if (!cards.length) continue;
+
+      // Compute card size — section is 50% of track = 100% of visible panel area
+      const panelW = this.clientWidth - 24;
+      const cmcGroups = groupByCmc(cards);
+      const presentCmcs = Object.keys(cmcGroups).map(Number).sort((a, b) => a - b);
+      const gaps = (presentCmcs.length - 1) * 8;
+      const rawW = panelW > 0 ? Math.floor((panelW - gaps) / presentCmcs.length) : 120;
+      const cardW = Math.min(MAX_CARD_W, Math.max(MIN_CARD_W, rawW));
+      const cardH = Math.round(cardW * 1.4);
+
+      const colDefs = presentCmcs.map(cmc => {
+        const meta = CMC_META[cmc] ?? CMC_META[7];
+        const cmcCards = cmcGroups[cmc];
+        return {
+          labelText: `${cmc === 7 ? '7+' : cmc} (${cmcCards.length})`,
+          labelBg: meta.bg, labelFg: meta.fg,
+          cards: cmcCards, zone,
+        };
+      });
+      renderCardColumns(row, colDefs, cardW, cardH);
+    }
+    this.appendChild(deckContent);
+  }
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: match-results
+// ═══════════════════════════════════════════
+class MatchResults extends HTMLElement {
+  connectedCallback() {
+    this._render();
+    state.on(t => { if (t === 'all' || t === 'rounds' || t === 'players') this._render(); });
+  }
+
+  _render() {
+    const wasOpen = this.querySelector('details')?.open ?? false;
+    const names = state.players.map(p => p.name);
+
+    const roundsHtml = state.rounds.map((round, ri) => {
+      const matchesHtml = round.matches.map((m, mi) => {
+        const opts = (sel) => names.map(n => `<option value="${esc(n)}" ${m[sel]===n?'selected':''}>${esc(n)}</option>`).join('');
+        return `<div class="match-row">
+          <select data-ri="${ri}" data-mi="${mi}" data-f="p1"><option value="">— P1 —</option>${opts('p1')}</select>
+          <span class="text-muted">vs</span>
+          <select data-ri="${ri}" data-mi="${mi}" data-f="p2"><option value="">— P2 —</option>${opts('p2')}</select>
+          <div class="scores">
+            <input type="number" min="0" max="9" value="${m.results[0]}" data-ri="${ri}" data-mi="${mi}" data-f="0">
+            <span class="text-muted">–</span>
+            <input type="number" min="0" max="9" value="${m.results[1]}" data-ri="${ri}" data-mi="${mi}" data-f="1">
+            <span class="text-muted" style="font-size:11px">draws:</span>
+            <input type="number" min="0" max="9" value="${m.results[2]}" data-ri="${ri}" data-mi="${mi}" data-f="2">
+          </div>
+          <button class="btn danger sm" data-rm-match="${ri}-${mi}">✕</button>
+        </div>`;
+      }).join('');
+
+      return `<div class="round-block">
+        <div class="round-head">
+          <h3>Round ${ri+1}</h3>
+          <button class="btn danger sm" data-rm-round="${ri}">Remove</button>
+        </div>
+        ${matchesHtml}
+        <button class="btn sm" data-add-match="${ri}" style="margin-top:6px">+ Add Match</button>
+      </div>`;
+    }).join('');
+
+    this.innerHTML = `<section class="panel">
+      <details ${wasOpen ? 'open' : ''}>
+        <summary><h2 style="display:inline;margin:0">Match Results</h2></summary>
+        ${roundsHtml}
+        <div style="margin-top:12px"><button class="btn" id="mr-add-round">+ Add Round</button></div>
+      </details>
+    </section>`;
+
+    this.querySelector('#mr-add-round').onclick = () => state.addRound();
+
+    this.querySelectorAll('[data-rm-round]').forEach(b => b.onclick = () => state.removeRound(+b.dataset.rmRound));
+    this.querySelectorAll('[data-rm-match]').forEach(b => {
+      b.onclick = () => { const [ri,mi] = b.dataset.rmMatch.split('-').map(Number); state.removeMatch(ri, mi); };
+    });
+    this.querySelectorAll('[data-add-match]').forEach(b => b.onclick = () => state.addMatch(+b.dataset.addMatch));
+    this.querySelectorAll('[data-ri][data-mi][data-f]').forEach(el => {
+      el.addEventListener('change', () => state.updateMatch(+el.dataset.ri, +el.dataset.mi, el.dataset.f, el.value));
+    });
+  }
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: report-form
+// ═══════════════════════════════════════════
+class ReportForm extends HTMLElement {
+  connectedCallback() {
+    this._render();
+    state.on(t => {
+      if (t === 'all') this._render();
+      else if (t === 'players') this._refreshTrophy();
+    });
+  }
+
+  _render() {
+    const { name, date, description } = state.report;
+    this.innerHTML = `
+    <div>
+      <h2>Report Info</h2>
+      <div class="form-grid" style="margin-top:8px">
+        <div class="form-group">
+          <label>Draft Name <span class="req">*</span></label>
+          <input type="text" id="rf-name" placeholder="e.g. Friday Night Cube" value="${esc(name)}">
+        </div>
+        <div class="form-group">
+          <label>Date <span class="req">*</span></label>
+          <input type="date" id="rf-date" value="${esc(date)}">
+        </div>
+        <div class="form-group">
+          <label>Description</label>
+          <textarea id="rf-desc" placeholder="Optional notes">${esc(description)}</textarea>
+        </div>
+      </div>
+      <div>
+        <label>Trophy / Winner(s)</label>
+        <div class="trophy-checks" id="rf-trophy"></div>
+      </div>
+      <div id="rf-msgs"></div>
+      <div class="export-row">
+        <button class="btn primary" id="rf-export" style="padding:9px 24px;font-size:14px">Export Draft Report ↓</button>
+      </div>
+    </div>`;
+
+    this.querySelector('#rf-name').addEventListener('input', e => state.updateReport({ name: e.target.value }));
+    this.querySelector('#rf-date').addEventListener('change', e => state.updateReport({ date: e.target.value }));
+    this.querySelector('#rf-desc').addEventListener('input', e => state.updateReport({ description: e.target.value }));
+    this.querySelector('#rf-export').addEventListener('click', () => this._doExport());
+    this._refreshTrophy();
+  }
+
+  _refreshTrophy() {
+    const el = this.querySelector('#rf-trophy');
+    if (!el) return;
+    const { trophy } = state.report;
+    if (!state.players.length) {
+      el.innerHTML = `<span class="text-muted" style="font-size:12px">No players yet.</span>`;
+      return;
+    }
+    el.innerHTML = state.players.map(p => `
+      <label class="tcheck">
+        <input type="checkbox" data-pname="${esc(p.name)}" ${trophy.includes(p.name) ? 'checked' : ''}>
+        ${esc(p.name)}
+      </label>`).join('');
+    el.querySelectorAll('[data-pname]').forEach(cb => {
+      cb.addEventListener('change', () => {
+        state.updateReport({ trophy: [...el.querySelectorAll('[data-pname]:checked')].map(c => c.dataset.pname) });
+      });
+    });
+  }
+
+  _doExport() {
+    const result = state.exportJson();
+    const msgs = this.querySelector('#rf-msgs');
+    if (result.errors) {
+      msgs.innerHTML = `<div class="error-box">${result.errors.map(esc).join('<br>')}</div>`;
+      return;
+    }
+    if (result.warnings?.length) {
+      const proceed = confirm('Warnings:\n' + result.warnings.join('\n') + '\n\nExport anyway?');
+      if (!proceed) return;
+    }
+    msgs.innerHTML = '';
+    const json = JSON.stringify(result.data, null, 2);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    a.download = (state.report.name.trim() || 'draft-report').replace(/[^\w\s-]/g, '_') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }
+}
+
+// ═══════════════════════════════════════════
+// CUSTOM ELEMENT: draft-app  (root)
+// ═══════════════════════════════════════════
+class DraftApp extends HTMLElement {
+  connectedCallback() {
+    this.innerHTML = `
+      <section class="panel">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:0">
+          <button class="collapse-btn open" id="setup-toggle">▶</button>
+          <h2 style="display:inline;margin:0">Setup &amp; Report Info</h2>
+        </div>
+        <div class="collapsible-wrap" id="setup-wrap">
+          <div class="collapsible-inner">
+            <div style="display:flex;flex-direction:column;gap:14px;margin-top:12px">
+              <cube-loader></cube-loader>
+              <div style="border-top:1px solid var(--border);padding-top:12px">
+                <report-form></report-form>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <card-pool></card-pool>
+      <section class="panel">
+        <h2>Players</h2>
+        <div class="row" style="margin-bottom:12px">
+          <input type="text" id="da-newname" placeholder="Player name" style="width:180px">
+          <button class="btn primary" id="da-add">+ Add Player</button>
+          <button class="btn sm" id="da-collapse-all" style="margin-left:auto">Collapse all</button>
+        </div>
+        <div class="players-wrap" id="da-players"></div>
+      </section>
+      <match-results></match-results>`;
+
+    const setupToggle = this.querySelector('#setup-toggle');
+    const setupWrap = this.querySelector('#setup-wrap');
+    setupToggle.addEventListener('click', () => {
+      const closed = setupWrap.classList.toggle('is-closed');
+      setupToggle.classList.toggle('open', !closed);
+    });
+
+    const inp = this.querySelector('#da-newname');
+    const addBtn = this.querySelector('#da-add');
+    const doAdd = () => {
+      const v = inp.value.trim();
+      if (!v) return;
+      if (!state.addPlayer(v)) { alert(`"${v}" already exists.`); return; }
+      inp.value = '';
+    };
+    addBtn.onclick = doAdd;
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') doAdd(); });
+
+    const collapseAllBtn = this.querySelector('#da-collapse-all');
+    collapseAllBtn.addEventListener('click', () => {
+      const panels = [...this.querySelectorAll('player-panel')];
+      const anyExpanded = panels.some(el => el.dataset.collapsed !== 'true');
+      panels.forEach(el => {
+        el.dataset.collapsed = String(anyExpanded);
+        el.querySelector('.collapsible-wrap')?.classList.toggle('is-closed', anyExpanded);
+        el.querySelector('.collapse-btn')?.classList.toggle('open', !anyExpanded);
+      });
+      collapseAllBtn.textContent = anyExpanded ? 'Expand all' : 'Collapse all';
+    });
+
+    state.on(t => { if (t === 'all' || t === 'players' || t === 'cards') this._syncPlayers(); });
+
+    // ── Player reorder: placeholder-based DnD on the wrap ──
+    const wrap = this.querySelector('#da-players');
+
+    wrap.addEventListener('dragover', e => {
+      if (!_playerDrag) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      // Lazily create placeholder
+      if (!_playerPlaceholder) {
+        _playerPlaceholder = document.createElement('div');
+        _playerPlaceholder.className = 'player-placeholder';
+      }
+      // Find the first non-dragging panel whose midpoint is below the cursor
+      const panels = [...wrap.querySelectorAll('player-panel:not(.player-dragging)')];
+      let insertBefore = null;
+      for (const panel of panels) {
+        const r = panel.getBoundingClientRect();
+        if (e.clientY < r.top + r.height / 2) { insertBefore = panel; break; }
+      }
+      // Only touch the DOM if the position actually changed — avoids flicker on every mousemove
+      const alreadyCorrect = _playerPlaceholder.parentNode === wrap &&
+        (insertBefore ? _playerPlaceholder.nextElementSibling === insertBefore
+                      : _playerPlaceholder.nextElementSibling === null);
+      if (!alreadyCorrect) {
+        if (insertBefore) wrap.insertBefore(_playerPlaceholder, insertBefore);
+        else wrap.appendChild(_playerPlaceholder);
+      }
+    });
+
+    wrap.addEventListener('dragleave', e => {
+      if (!wrap.contains(e.relatedTarget)) _playerPlaceholder?.remove();
+    });
+
+    wrap.addEventListener('drop', e => {
+      if (!_playerDrag || !_playerPlaceholder?.isConnected) return;
+      e.preventDefault();
+      // Reconstruct desired order: read wrap children, replace placeholder with dragged player
+      const draggedName = _playerDrag.name;
+      const newOrder = [];
+      let inserted = false;
+      for (const child of wrap.children) {
+        if (child === _playerPlaceholder) {
+          newOrder.push(draggedName); inserted = true;
+        } else if (child.tagName === 'PLAYER-PANEL' && child.dataset.player !== draggedName) {
+          newOrder.push(child.dataset.player);
+        }
+      }
+      if (!inserted) newOrder.push(draggedName);
+      _playerPlaceholder.remove(); _playerPlaceholder = null;
+      state.players = newOrder.map(n => state.players.find(p => p.name === n)).filter(Boolean);
+      state.emit('players');
+    });
+
+    // Re-render player decks on window resize (card sizes are viewport-dependent)
+    let _resizeTimer;
+    window.addEventListener('resize', () => {
+      clearTimeout(_resizeTimer);
+      _resizeTimer = setTimeout(() => this._syncPlayers(), 120);
+    });
+  }
+
+  _syncPlayers() {
+    const wrap = this.querySelector('#da-players');
+    if (!wrap) return;
+
+    // Remove panels for deleted players
+    wrap.querySelectorAll('player-panel').forEach(el => {
+      if (!state.players.find(p => p.name === el.dataset.player)) el.remove();
+    });
+
+    // Ensure ordering matches state.players
+    for (let i = 0; i < state.players.length; i++) {
+      const p = state.players[i];
+      let el = wrap.querySelector(`player-panel[data-player="${CSS.escape(p.name)}"]`);
+      if (!el) {
+        el = document.createElement('player-panel');
+        el.dataset.player = p.name;
+      }
+      // Move to correct position if needed
+      const atPos = wrap.children[i];
+      if (atPos !== el) wrap.insertBefore(el, atPos ?? null);
+      el.render();
+    }
+
+    // Keep collapse-all button label accurate
+    const btn = this.querySelector('#da-collapse-all');
+    if (btn) {
+      const anyExpanded = [...this.querySelectorAll('player-panel')].some(el => el.dataset.collapsed !== 'true');
+      btn.textContent = anyExpanded ? 'Collapse all' : 'Expand all';
+    }
+  }
+}
+
+// ═══════════════════════════════════════════
+// REGISTER
+// ═══════════════════════════════════════════
+customElements.define('draft-app',      DraftApp);
+customElements.define('cube-loader',    CubeLoader);
+customElements.define('card-pool',      CardPool);
+customElements.define('player-panel',   PlayerPanel);
+customElements.define('match-results',  MatchResults);
+customElements.define('report-form',    ReportForm);
+</script>
+</body>
+</html>
